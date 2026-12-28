@@ -14,7 +14,7 @@
 //    modelo    -> produtos que essa garantia cobre ("Todos" se for tudo)
 //    garantia  -> "3 meses", "6 meses", "1 ano", "3 dias",
 //                 "1 ano com a JBL", "Conferência no ato da compra"...
-//    tipo      -> "Loja" ou "Fabricante"
+//    tipo      -> "Loja", "Fabricante" ou "Fornecedor"
 //    contato   -> telefone / site (telefones viram link automaticamente)
 //    endereco  -> endereço da assistência (opcional)
 //    obs       -> observação especial (opcional). NÃO precisa escrever
@@ -186,6 +186,7 @@ const produtos = [
   { marca: "PHILCO",              modelo: "Todos",         garantia: "1 ano com a PHILCO",    tipo: "Fabricante", contato: "www.suporte.philco.com.br" },
   { marca: "SUMAY",               modelo: "Todos",         garantia: "1 ano com a SUMAY",     tipo: "Fabricante", contato: "Eletrônica Itasom - (85) 3223-1856", endereco: "Av. Padre Ibiapina, 1365 - Jacarecanga, Fortaleza - CE, 60010-690" },
   { marca: "TANCA",               modelo: "Todos",         garantia: "1 ano com a TANCA",     tipo: "Fabricante", contato: "Assistência Glautec - (14) 99626-7391" },
+  { marca: "FORCELINE",           modelo: "Todos",         garantia: "Com o fornecedor",      tipo: "Fornecedor", contato: "UPS Soluções e Serviços Ltda - (85) 3235-1641 - atendimento@upssolucoeseservicos.com.br", endereco: "Rua Doutor Catunda Gondim, 27 - sala 31 - Antônio Bezerra, Fortaleza - CE, 60356-581" },
   { marca: "TSHARA",              modelo: "Todos",         garantia: "1 ano com a TSHARA",    tipo: "Fabricante", contato: "UPS Soluções - (85) 9 8899-6308", endereco: "R. Martins Neto, 313 - Antônio Bezerra, Fortaleza - CE, 60360-415" },
 
   // ---------------- CONFERÊNCIA / OUTROS ----------------
@@ -247,7 +248,7 @@ function esc(s) {
 
 function categoria(p) {
   const g = normalizar(p.garantia);
-  if (normalizar(p.tipo) === "fabricante") return "fab";
+  if (ehExterno(p)) return "fab";
   if (g.includes("3 meses")) return "3m";
   if (g.includes("6 meses")) return "6m";
   if (g.includes("1 ano"))   return "1a";
@@ -256,13 +257,22 @@ function categoria(p) {
 
 // todas as categorias de uma linha (ex.: "3 meses ou 6 meses" -> 3m e 6m)
 function categorias(p) {
-  if (normalizar(p.tipo) === "fabricante") return ["fab"];
+  if (ehExterno(p)) return ["fab"];
   const g = normalizar(p.garantia);
   const lista = [];
   if (g.includes("3 meses")) lista.push("3m");
   if (g.includes("6 meses")) lista.push("6m");
   if (g.includes("1 ano"))   lista.push("1a");
   return lista.length ? lista : ["conf"];
+}
+
+// garantia fora da loja: com o fabricante ou com o fornecedor
+function ehExterno(p) {
+  const t = normalizar(p.tipo);
+  return t === "fabricante" || t === "fornecedor";
+}
+function quemAciona(p) {
+  return normalizar(p.tipo) === "fornecedor" ? "fornecedor" : "fabricante";
 }
 
 function badgeDe(p) {
@@ -275,7 +285,10 @@ function badgeDe(p) {
     else if (g.includes("6 meses ou 1 ano")) texto = "6 Meses ou 1 Ano";
     return { label: texto, cls: cat === "conf" ? "badge-gray" : CATEGORIAS[cat].cls };
   }
-  if (cat === "fab")  return { label: g.includes("1 ano") ? "1 Ano · Fabricante" : "Fabricante", cls: "badge-blue" };
+  if (cat === "fab") {
+    const quem = normalizar(p.tipo) === "fornecedor" ? "Fornecedor" : "Fabricante";
+    return { label: g.includes("1 ano") ? "1 Ano · " + quem : quem, cls: "badge-blue" };
+  }
   if (cat === "conf") return { label: g.includes("sem garantia") ? "Sem garantia da loja" : (g.includes("dia") ? p.garantia : "Conferir na compra"), cls: "badge-gray" };
   return CATEGORIAS[cat];
 }
@@ -322,12 +335,14 @@ function linkificar(texto) {
 
 function linkificarSimples(texto) {
   if (!texto) return "";
-  const re = /(\(\d{2}\)\s?(?:9\s?)?\d{4,5}-\d{4}|0800[\s-]?\d{3}[\s-]?\d{4})|((?:https?:\/\/)?www\.[^\s,]+|\b[a-z0-9-]+\.com(?:\.br)?(?:\/[^\s,)]*)?)/gi;
+  const re = /([\w.+-]+@[\w-]+(?:\.[\w-]+)+)|(\(\d{2}\)\s?(?:9\s?)?\d{4,5}-\d{4}|0800[\s-]?\d{3}[\s-]?\d{4})|((?:https?:\/\/)?www\.[^\s,]+|\b[a-z0-9-]+\.com(?:\.br)?(?:\/[^\s,)]*)?)/gi;
   let out = "", last = 0, m;
   while ((m = re.exec(texto)) !== null) {
     out += esc(texto.slice(last, m.index));
     const bruto = m[0];
     if (m[1]) {
+      out += '<a class="link-site" href="mailto:' + esc(bruto.toLowerCase()) + '">' + esc(bruto.toLowerCase()) + "</a>";
+    } else if (m[2]) {
       out += htmlTelefone(bruto);
     } else {
       const href = /^https?:\/\//i.test(bruto) ? bruto : "https://" + bruto;
@@ -391,8 +406,10 @@ function nomeDoBloco(bloco) {
 
 // texto grande do prazo no topo do detalhe (ex.: "3 ou 6 Meses", "1 Ano")
 function prazoGrande(p) {
-  const label = badgeDe(p).label.replace(" · Fabricante", "");
-  return label === "Fabricante" ? "Com o fabricante" : label;
+  const label = badgeDe(p).label.replace(" · Fabricante", "").replace(" · Fornecedor", "");
+  if (label === "Fabricante") return "Com o fabricante";
+  if (label === "Fornecedor") return "Com o fornecedor";
+  return label;
 }
 
 function avisoEhCaixa(aviso) { return /impressa na caixa/i.test(aviso); }   // não confundir com "caixas de som"
@@ -605,7 +622,7 @@ function abrirModal(i) {
   const modeloEl = document.getElementById("modalModelo");
   if (umSo) {
     const semGarantia = semGarantiaDaLoja(base);
-    const onde = semGarantia ? "Conferência no ato da compra" : (normalizar(base.tipo) === "fabricante" ? "Garantia com o fabricante" : "Garantia na loja");
+    const onde = semGarantia ? "Conferência no ato da compra" : (ehExterno(base) ? "Garantia com o " + quemAciona(base) : "Garantia na loja");
     let produtos = nomeDoBloco(blocos[0]);
     if (/^todos$/i.test(produtos)) produtos = "todos os produtos";
     else if (/^todos \(exceto (.+)\)$/i.test(produtos)) produtos = "exceto " + produtos.match(/\(exceto (.+)\)$/i)[1];
@@ -698,7 +715,7 @@ function abrirModal(i) {
     }
     html +=   '<dl class="det-lista">';
     if (!semGarantiaDaLoja(p)) {
-      html +=   '<div><dt>Onde acionar</dt><dd><span class="tipo-badge ' + (ehLoja ? "tipo-loja" : "tipo-fabricante") + '">' + (ehLoja ? "Na loja" : "Com o fabricante") + "</span></dd></div>";
+      html +=   '<div><dt>Onde acionar</dt><dd><span class="tipo-badge ' + (ehLoja ? "tipo-loja" : "tipo-fabricante") + '">' + (ehLoja ? "Na loja" : "Com o " + quemAciona(p)) + "</span></dd></div>";
     }
     if (p.obs)      html += "<div><dt>Observação</dt><dd>" + esc(p.obs) + "</dd></div>";
     if (p.contato)  html += "<div><dt>Contato</dt><dd>" + linkificar(p.contato) + "</dd></div>";
@@ -723,7 +740,7 @@ function textoParaCliente(grupo) {
     const p = bloco.base;
     const nomes = nomeDoBloco(bloco);
     linhas.push("• " + nomes + ": " + textoGarantiaLegivel(p) +
-            (semGarantiaDaLoja(p) ? "" : (normalizar(p.tipo) === "fabricante" ? " (acionar com o fabricante)" : " (acionar na loja)")));
+            (semGarantiaDaLoja(p) || /^com o (fornecedor|fabricante)$/i.test(p.garantia) ? "" : (ehExterno(p) ? " (acionar com o " + quemAciona(p) + ")" : " (acionar na loja)")));
     if (p.obs)      linhas.push("   Obs.: " + p.obs);
     if (p.contato)  linhas.push("   Contato: " + p.contato);
     if (p.endereco) linhas.push("   Endereço: " + p.endereco);
@@ -760,7 +777,7 @@ function imprimirInfo() {
     html += '<div class="imp-item">';
     html +=   '<p class="imp-produto">' + esc(nomeDoBloco(bloco)) + "</p>";
     html +=   "<p><b>Garantia:</b> " + esc(textoGarantiaLegivel(p)) + "</p>";
-    if (!semGarantiaDaLoja(p)) html += "<p><b>Onde acionar:</b> " + (ehLoja ? "Na loja" : "Com o fabricante") + "</p>";
+    if (!semGarantiaDaLoja(p)) html += "<p><b>Onde acionar:</b> " + (ehLoja ? "Na loja" : "Com o " + quemAciona(p)) + "</p>";
     if (p.obs)      html += "<p><b>Obs.:</b> " + esc(p.obs) + "</p>";
     if (p.contato)  html += "<p><b>Contato:</b> " + esc(p.contato) + "</p>";
     if (p.endereco) html += "<p><b>Endereço:</b> " + esc(p.endereco) + "</p>";
